@@ -1,5 +1,5 @@
 """Labeler 다파장(큐브) 데이터: 읽기는 tools/hsi_viewer의 load_cube, 보기 변환은 common/falsecolor (Object Detection과 같은 계산).
-보기 설정 view = {"bands": [R, G, B 밴드 번호], "lo": 하한 %, "hi": 상한 %, "single": 한 밴드 번호 또는 None}"""
+보기 설정 view = {"bands": [R, G, B 밴드 번호], "lo": 하한 %, "hi": 상한 %, "single": 한 밴드 번호 또는 None, "invert": 반전 여부}"""
 import os
 import sys
 
@@ -57,14 +57,16 @@ def fit_view(view, n):
 
 
 def view_rgb(data, view):
-    """큐브 (H, W, 밴드) → 화면에 보일 (H, W, 3) uint8 RGB. 한 밴드 보기면 그 밴드를 회색으로"""
+    """큐브 (H, W, 밴드) → 화면에 보일 (H, W, 3) uint8 RGB. 한 밴드 보기면 그 밴드를 회색으로. view["invert"]면 밝기 반전"""
     if data.shape[2] == 1:
         g = stretch(data[..., 0], view["lo"], view["hi"])
-        return np.stack([g] * 3, axis=-1)
-    if view.get("single") is not None:
+        out = np.stack([g] * 3, axis=-1)
+    elif view.get("single") is not None:
         g = stretch(data[..., int(view["single"])], view["lo"], view["hi"])
-        return np.stack([g] * 3, axis=-1)
-    return false_color(data, view["bands"], view["lo"], view["hi"])
+        out = np.stack([g] * 3, axis=-1)
+    else:
+        out = false_color(data, view["bands"], view["lo"], view["hi"])
+    return 255 - out if view.get("invert") else out
 
 
 def band_label(cube, b):

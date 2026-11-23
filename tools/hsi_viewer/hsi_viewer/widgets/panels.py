@@ -5,6 +5,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import theme
 from ..clustering import METHODS
+from ..derivative import FILTERS, fit_window
 from .common import Card, LabeledSlider, SegmentedControl, form_row, make_button
 
 # 스펙트럼 X축 종류 (번호 0 = 밴드 번호). 글자가 그대로 그래프 축 이름이 된다
@@ -122,6 +123,34 @@ class ViewPanel(Card):
         self.x_end.valueChanged.connect(lambda _: self._emit_axis())
         self._on_x_kind(0)
 
+        # 스펙트럼 필터 (B-107): 포인트/ROI 그래프에만 적용, 큐브는 그대로
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(6)
+        self.flt = QtWidgets.QComboBox()
+        self.flt.addItems(FILTERS)
+        self.flt.setToolTip("포인트/ROI 스펙트럼 그래프와 스펙트럼 저장에 적용 (SNV 전에). 큐브 자체는 바뀌지 않음")
+        row.addLayout(form_row("필터", self.flt, 36))
+        self.flt_win = QtWidgets.QSpinBox()
+        self.flt_win.setRange(3, 999)
+        self.flt_win.setSingleStep(2)          # 홀수에서 홀수로
+        self.flt_win.setValue(11)
+        self.flt_win.setKeyboardTracking(False)
+        self.flt_win.setFixedWidth(56)
+        self.flt_win.setToolTip("윈도우 (밴드 수). 짝수는 +1, 밴드 수보다 크면 밴드 수 이하 홀수로")
+        row.addLayout(form_row("윈도우", self.flt_win, 40))
+        self.flt_poly = QtWidgets.QSpinBox()
+        self.flt_poly.setRange(0, 10)
+        self.flt_poly.setValue(2)
+        self.flt_poly.setFixedWidth(48)
+        self.flt_poly.setToolTip("SG 다항 차수 (윈도우보다 작게 제한)")
+        row.addLayout(form_row("차수", self.flt_poly, 30))
+        row.addStretch(1)
+        self.add(row)
+        self.flt.currentIndexChanged.connect(self._on_filter_kind)
+        self.flt_win.valueChanged.connect(self._on_filter_win)
+        self.flt_poly.valueChanged.connect(lambda _: self._emit_spectra())
+        self._on_filter_kind(0)
+
         # 버튼
         row = QtWidgets.QHBoxLayout()
         self.btn_roi = make_button("+ ROI", "", "사각 영역 추가 (영역 평균 스펙트럼). ROI 위에서 오른쪽 클릭 = 삭제")
@@ -159,7 +188,23 @@ class ViewPanel(Card):
         for s in self.spins:
             s.setRange(0, max(0, n - 1))
         self.band.setRange(0, max(0, n - 1))
+        self.flt_win.setMaximum(max(3, fit_window(999, n)))   # 밴드 수 이하 가장 큰 홀수
         self._block = False
+
+    def _on_filter_kind(self, i: int):
+        self.flt_win.setEnabled(i != 0)
+        self.flt_poly.setEnabled(i == 1)      # 다항 차수는 SG만
+        self._emit_spectra()
+
+    def _on_filter_win(self, v: int):
+        if v % 2 == 0:                        # 짝수를 직접 치면 다음 홀수로 (최대면 하나 아래 홀수)
+            self.flt_win.setValue(v + 1 if v + 1 <= self.flt_win.maximum() else v - 1)
+            return                            # setValue가 다시 이 함수를 부르므로 알림은 그쪽에서
+        self._emit_spectra()
+
+    def _emit_spectra(self):
+        if not self._block:
+            self.spectraChanged.emit()
 
     def _on_x_kind(self, i: int):
         for s in (self.x_start, self.x_end):
@@ -198,6 +243,7 @@ class ViewPanel(Card):
             "band": int(self.band.value()),
             "bin": int(self.bin.value()),
             "snv": self.chk_snv.isChecked(),
+            "filter": (self.flt.currentIndex(), int(self.flt_win.value()), int(self.flt_poly.value())),
         }
 
 

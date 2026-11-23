@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import __version__, theme
 from .clustering import (ClusterResult, classify_pixels_by_roi, cluster_pieces, cluster_pixels, display_stats,
                          piece_features, relabel, restrict_pixel_result)
+from .derivative import smooth_spectrum
 from .io_utils import FILE_FILTER, SUPPORTED_EXTS, Cube, load_cube
 from .processing import CompositeCache, binned_spectrum, false_color, pca_composite, rect_spectrum, snv
 from .sam_engine import SamEngine, SegmentationResult
@@ -740,7 +741,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.remove_entry(i)
                 return
 
-    def _entry_spectrum(self, e: dict, bin_size: int, use_snv: bool):
+    def _entry_spectrum(self, e: dict, bin_size: int, use_snv: bool, flt: tuple):
         data = self.cube.data
         if e["kind"] == "point":
             spec, _ = binned_spectrum(data, e["x"], e["y"], bin_size)
@@ -748,6 +749,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             x0, y0, x1, y1 = e["rect"]
             spec, sd = rect_spectrum(data, x0, y0, x1, y1)
+        spec = smooth_spectrum(spec, *flt)    # B-107 필터 (SNV 전에). *flt: (종류, 윈도우, 차수)를 인자 3개로 풀어 넘김
         if use_snv:
             spec, sd = snv(spec), None
         return spec, sd
@@ -763,7 +765,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         traces = []
         for e in self.entries:
-            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"])
+            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"], st["filter"])
             label = e["label"] + (f" ({e['x']},{e['y']})" if e["kind"] == "point"
                                   else f" [{e['cls']}]" if e.get("cls") else " (ROI 평균)")
             traces.append({"label": label, "color": e["color"], "y": spec, "std": sd, "width": 2})
@@ -793,6 +795,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 txt += f"   객체 {pid}" + (f" · C{q.cluster}" if q.cluster >= 0 else "") + f" · 점수 {q.score:.2f}"
         self.lbl_cursor.setText(txt)
         spec, _ = binned_spectrum(data, x, y, st["bin"])
+        spec = smooth_spectrum(spec, *st["filter"])
         self.spectrum.set_hover(snv(spec) if st["snv"] else spec)
 
     # ------------------------------------------------------------------ SAM3
@@ -1459,7 +1462,7 @@ class MainWindow(QtWidgets.QMainWindow):
         x, xlabel = self._axis()
         cols, header = [x], [xlabel]
         for e in self.entries:
-            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"])
+            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"], st["filter"])
             cols.append(spec)
             header.append(e["label"] + ("_mean" if e["kind"] == "roi" else ""))
             if sd is not None:

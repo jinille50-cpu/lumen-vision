@@ -35,6 +35,41 @@ def sg_matrix(n_bands: int, order: int, window: int, poly: int) -> np.ndarray:
     return savgol_filter(np.eye(n_bands), window, poly, deriv=order, axis=0)
 
 
+# 스펙트럼 그래프용 필터 (B-107). 번호가 ViewPanel 선택 상자 순서와 같다
+FILTERS = ["필터 없음", "Savitzky-Golay", "Moving Average"]
+
+
+def fit_window(window: int, n_bands: int) -> int:
+    """윈도우를 홀수로 맞추고(짝수면 +1) 밴드 수 이하의 가장 큰 홀수로 제한한다."""
+    w = int(window) | 1                      # | 1: 마지막 비트를 1로 → 짝수면 +1, 홀수는 그대로
+    top = n_bands if n_bands % 2 else n_bands - 1
+    return max(1, min(w, top))
+
+
+def smooth_spectrum(y: np.ndarray, kind: int, window: int, poly: int = 2) -> np.ndarray:
+    """1차원 스펙트럼 y에 필터를 적용한다. kind: 0 없음 / 1 SG / 2 Moving Average.
+
+    윈도우는 fit_window로 보정, SG 다항 차수는 윈도우보다 작게 제한. 윈도우가 1이면 그대로.
+    """
+    if kind == 0:
+        return y
+    y = np.asarray(y, dtype=np.float64)
+    w = fit_window(window, y.shape[0])
+    if w < 2:
+        return y
+    if kind == 1:
+        from scipy.signal import savgol_filter
+
+        # sg_matrix와 같은 scipy 함수를 deriv=0(평활화)으로 직접 부름 → 가장자리(mode="interp")도 미분과 같음.
+        # 스펙트럼 하나라 B×B 행렬을 만들 필요가 없어 마우스 이동마다 불러도 가볍다
+        p = min(max(int(poly), 0), w - 1)
+        return savgol_filter(y, w, p)
+    from scipy.ndimage import uniform_filter1d
+
+    # 가장자리는 끝 값을 반복해 채운 뒤 평균 (MATLAB movmean과 달리 창 크기가 줄지 않음)
+    return uniform_filter1d(y, w, mode="nearest")
+
+
 def derivative_cube(data: np.ndarray, order: int = 1, window: int = 11, poly: int = 3,
                     device: str = "auto", progress=None) -> tuple[np.ndarray, str]:
     """(H, W, B) 큐브의 모든 픽셀 스펙트럼에 SG 미분을 적용해 (H, W, B) float32 로 돌려준다.

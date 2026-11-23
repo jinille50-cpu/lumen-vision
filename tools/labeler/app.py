@@ -210,6 +210,10 @@ class MainWindow(QWidget):
         row.addWidget(self.band_slider, 1)
         row.addWidget(self.single_label)
         vm.addLayout(row)
+        self.invert_chk = QCheckBox("반전")
+        self.invert_chk.setToolTip("false color 그림의 밝기를 뒤집어 본다 (어두운 시료가 잘 안 보일 때). 저장되는 라벨에는 영향 없음")
+        self.invert_chk.toggled.connect(self._view_changed)
+        vm.addWidget(self.invert_chk)
         b = QPushButton("클래스별 평균 스펙트럼 내보내기")
         b.setToolTip("지금 이미지의 클래스마다 평균/표준편차 스펙트럼을 CSV로 저장")
         b.clicked.connect(self._export_spectra)
@@ -1582,7 +1586,7 @@ class MainWindow(QWidget):
         cb = self.cube
         n = cb.n_bands
         v = cube.fit_view(self._saved_view(), n)
-        widgets = self.band_spins + [self.lo_spin, self.hi_spin, self.single_chk, self.band_slider]
+        widgets = self.band_spins + [self.lo_spin, self.hi_spin, self.single_chk, self.band_slider, self.invert_chk]
         for w in widgets:
             w.blockSignals(True)
         for sp, b in zip(self.band_spins, v["bands"]):
@@ -1592,6 +1596,7 @@ class MainWindow(QWidget):
         self.hi_spin.setValue(float(v["hi"]))
         self.band_slider.setRange(0, n - 1)
         self.single_chk.setChecked(v.get("single") is not None)
+        self.invert_chk.setChecked(bool(v.get("invert")))
         self.band_slider.setValue(int(v["single"]) if v.get("single") is not None else n // 2)
         for w in widgets:
             w.blockSignals(False)
@@ -1603,7 +1608,8 @@ class MainWindow(QWidget):
 
     def _current_view(self):
         return {"bands": [sp.value() for sp in self.band_spins], "lo": self.lo_spin.value(), "hi": self.hi_spin.value(),
-                "single": self.band_slider.value() if self.single_chk.isChecked() else None}
+                "single": self.band_slider.value() if self.single_chk.isChecked() else None,
+                "invert": self.invert_chk.isChecked()}
 
     def _update_band_labels(self):
         for sp, lab in zip(self.band_spins, self.band_labels):
