@@ -1421,6 +1421,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.cube is None:
             return
         suffix = "".join("_" + t for t in self.cube.meta.get("proc_short", []))   # 예: _AsLS_D1
+        if self.view_panel.state()["snv"]:
+            suffix += "_SNV"   # SNV 버튼이 켜져 있으면 저장 큐브에도 반영
         path = self._save_dialog("큐브 저장", f"{self.cube.stem}{suffix}.mat", "MAT (*.mat);;NumPy (*.npy)")
         if path:
             self._write_cube(path)
@@ -1432,8 +1434,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if whole:   # '잘린 큐브 저장'을 껐으면 잘라낸 앞 밴드를 원본 값으로 다시 붙인다 (B-106)
             data = np.concatenate([self._orig_data[:, :, :b0], data], axis=2)
             wl = self._orig_wl
+        use_snv = bool(self.view_panel.state()["snv"])
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.BusyCursor)
         try:
+            if use_snv:
+                data = snv(data)   # 픽셀별 SNV (밴드 축) — 화면과 같은 값으로 저장
             if path.lower().endswith(".npy"):
                 np.save(path, data)
             else:
@@ -1443,8 +1448,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 d = {"image": data}
                 if wl is not None and len(wl) == data.shape[2]:
                     d["wavelength"] = np.asarray(wl, np.float32)
-                if self.cube.meta.get("processing"):
-                    d["processing"] = " → ".join(self.cube.meta["processing"]) + (
+                if self.cube.meta.get("processing") or use_snv:
+                    d["processing"] = " → ".join(self.cube.meta.get("processing", []) + (["SNV"] if use_snv else [])) + (
                         ", " + self._band_text(b0) + (" — 앞 밴드는 원본 값으로 붙임" if whole else "") if b0 else "")
                 sio.savemat(path, d)
             self.statusBar().showMessage(f"큐브 저장됨 → {path}", 4000)
