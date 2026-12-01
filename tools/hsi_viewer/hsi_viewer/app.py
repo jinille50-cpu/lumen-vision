@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import __version__, theme
 from .clustering import (ClusterResult, classify_pixels_by_roi, cluster_pieces, cluster_pixels, display_stats,
                          piece_features, relabel, restrict_pixel_result)
-from .derivative import smooth_spectrum
+from .derivative import invert_spectrum, smooth_spectrum
 from .io_utils import FILE_FILTER, SUPPORTED_EXTS, Cube, load_cube
 from .processing import CompositeCache, binned_spectrum, false_color, pca_composite, rect_spectrum, snv
 from .sam_engine import SamEngine, SegmentationResult
@@ -526,10 +526,10 @@ class MainWindow(QtWidgets.QMainWindow):
         """스펙트럼 Y축 이름. 미분이 켜져 있으면 미분 차수를 붙인다 (B-104)"""
         base = "SNV" if use_snv else "세기 (Intensity)"
         d = [t for t in self.cube.meta.get("proc_short", []) if t in ("D1", "D2")] if self.cube is not None else []
-        if not d:
-            return base
-        order = d[-1][1]
-        return f"SNV ({order}차 미분)" if use_snv else f"{order}차 미분 (Intensity)"
+        if d:
+            order = d[-1][1]
+            base = f"SNV ({order}차 미분)" if use_snv else f"{order}차 미분 (Intensity)"
+        return base + (" · 반전" if self.view_panel.state()["spec_invert"] else "")   # B-108
 
     def _apply_axis(self):
         x, label = self._axis()
@@ -741,7 +741,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.remove_entry(i)
                 return
 
-    def _entry_spectrum(self, e: dict, bin_size: int, use_snv: bool, flt: tuple):
+    def _entry_spectrum(self, e: dict, bin_size: int, use_snv: bool, flt: tuple, inv: bool):
         data = self.cube.data
         if e["kind"] == "point":
             spec, _ = binned_spectrum(data, e["x"], e["y"], bin_size)
@@ -752,6 +752,8 @@ class MainWindow(QtWidgets.QMainWindow):
         spec = smooth_spectrum(spec, *flt)    # B-107 필터 (SNV 전에). *flt: (종류, 윈도우, 차수)를 인자 3개로 풀어 넘김
         if use_snv:
             spec, sd = snv(spec), None
+        if inv:                               # B-108 강도 반전 (필터, SNV 다음 맨 마지막). ROI 표준편차는 폭이라 그대로
+            spec = invert_spectrum(spec)
         return spec, sd
 
     def _refresh_entries(self):
@@ -765,7 +767,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         traces = []
         for e in self.entries:
-            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"], st["filter"])
+            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"], st["filter"], st["spec_invert"])
             label = e["label"] + (f" ({e['x']},{e['y']})" if e["kind"] == "point"
                                   else f" [{e['cls']}]" if e.get("cls") else " (ROI 평균)")
             traces.append({"label": label, "color": e["color"], "y": spec, "std": sd, "width": 2})
@@ -796,7 +798,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_cursor.setText(txt)
         spec, _ = binned_spectrum(data, x, y, st["bin"])
         spec = smooth_spectrum(spec, *st["filter"])
-        self.spectrum.set_hover(snv(spec) if st["snv"] else spec)
+        if st["snv"]:
+            spec = snv(spec)
+        self.spectrum.set_hover(invert_spectrum(spec) if st["spec_invert"] else spec)
 
     # ------------------------------------------------------------------ SAM3
     def set_sam_path(self, path: str):
@@ -1050,8 +1054,12 @@ class MainWindow(QtWidgets.QMainWindow):
         """객체 스펙트럼 그래프를 포인트 그래프와 같은 공간(세기 / SNV)으로 그린다."""
         if self.seg is None or not self._piece_disp:
             return
-        use_snv = self.view_panel.state()["snv"]
-        self.piece_view.set_pieces(self._piece_disp["snv" if use_snv else "raw"],
+        st = self.view_panel.state()
+        use_snv = st["snv"]
+        feats = self._piece_disp["snv" if use_snv else "raw"]
+        if st["spec_invert"]:                 # B-108: 객체마다 따로 반전 (저장된 값은 그대로)
+            feats = invert_spectrum(feats)
+        self.piece_view.set_pieces(feats,
                                    [self._piece_color(q)[0] for q in self.seg.pieces],
                                    [q.prompt for q in self.seg.pieces],
                                    self._ylabel(use_snv), self.selected_piece or None)
@@ -1060,9 +1068,11 @@ class MainWindow(QtWidgets.QMainWindow):
         """클러스터 그래프를 포인트 그래프와 같은 공간(세기 / SNV)으로 그린다."""
         if self.clus is None:
             return
-        use_snv = self.view_panel.state()["snv"]
+        st = self.view_panel.state()
+        use_snv = st["snv"]
         self.cluster_view.set_result(self.clus, self._class_colors(), self._ylabel(use_snv),
-                                     self.selected_piece or None, space="snv" if use_snv else "raw")
+                                     self.selected_piece or None, space="snv" if use_snv else "raw",
+                                     invert=st["spec_invert"])
 
     def select_piece(self, pid: int):
         if self.seg is None:
@@ -1455,14 +1465,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self.statusBar().showMessage("내보낼 것이 없습니다. 포인트나 ROI를 먼저 추가하세요.", 3000)
             return
         st = self.view_panel.state()
-        name = f"{self.cube.stem}_spectra{'_SNV' if st['snv'] else ''}.csv"
+        name = f"{self.cube.stem}_spectra{'_SNV' if st['snv'] else ''}{'_inv' if st['spec_invert'] else ''}.csv"
         path = self._save_dialog("스펙트럼 저장", name, "CSV (*.csv);;Text (*.txt)")
         if not path:
             return
         x, xlabel = self._axis()
         cols, header = [x], [xlabel]
         for e in self.entries:
-            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"], st["filter"])
+            spec, sd = self._entry_spectrum(e, st["bin"], st["snv"], st["filter"], st["spec_invert"])
             cols.append(spec)
             header.append(e["label"] + ("_mean" if e["kind"] == "roi" else ""))
             if sd is not None:

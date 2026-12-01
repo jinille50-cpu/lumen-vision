@@ -6,6 +6,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import theme
+from ..derivative import invert_spectrum
 
 
 def _style_plot(pw: pg.PlotWidget, xlabel: str, ylabel: str):
@@ -242,16 +243,17 @@ class ClusterSpectrumView(QtWidgets.QWidget):
         self.info.setText("")
 
     def set_result(self, result, colors: list[str], ylabel: str, highlight_piece: int | None = None,
-                   space: str = "raw"):
+                   space: str = "raw", invert: bool = False):
         """space: 'raw' = 원 세기, 'snv' = 픽셀별 SNV. 클러스터링에 쓴 정규화 공간이 아니라
-        포인트 스펙트럼과 같은 공간에 그려서 서로 비교할 수 있게 한다."""
-        self._last = (result, colors, ylabel, highlight_piece, space)
+        포인트 스펙트럼과 같은 공간에 그려서 서로 비교할 수 있게 한다.
+        invert: 강도 반전 (B-108). 평균, 객체 선마다 따로 뒤집고 ±1σ 폭은 그대로."""
+        self._last = (result, colors, ylabel, highlight_piece, space, invert)
         self._redraw()
 
     def _redraw(self):
         if self._last is None:
             return
-        result, colors, ylabel, highlight, space = self._last
+        result, colors, ylabel, highlight, space, invert = self._last
         for it in self._items:
             self.pi.removeItem(it)
         self._items.clear()
@@ -260,6 +262,8 @@ class ClusterSpectrumView(QtWidgets.QWidget):
         self.pi.setLabel("left", ylabel, color=theme.MUTED)
         disp = getattr(result, "display", None) or {}
         feats, means, stds = disp.get(space, (result.features, result.means, result.stds))
+        if invert:
+            feats, means = invert_spectrum(feats), invert_spectrum(means)
         x = getattr(self, "_x", None)
         b = means.shape[1]
         if x is None or len(x) != b:

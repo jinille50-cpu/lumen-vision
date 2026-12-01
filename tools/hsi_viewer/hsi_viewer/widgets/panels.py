@@ -93,6 +93,11 @@ class ViewPanel(Card):
         self.chk_snv.setToolTip("스펙트럼별 표준정규변량 정규화")
         self.chk_snv.toggled.connect(lambda _: self.spectraChanged.emit())
         row.addWidget(self.chk_snv)
+        self.chk_spec_inv = QtWidgets.QCheckBox("강도 반전")
+        self.chk_spec_inv.setToolTip("스펙트럼 그래프(포인트/ROI/객체/클러스터)와 스펙트럼 저장에서 "
+                                     "스펙트럼마다 max + min − y로 뒤집음 (필터, SNV 다음). 큐브는 그대로")
+        self.chk_spec_inv.toggled.connect(lambda _: self.spectraChanged.emit())
+        row.addWidget(self.chk_spec_inv)
         self.add(row)
 
         # 스펙트럼 그래프 X축 (B-104): 종류 + 시작/끝 → 밴드 수만큼 균등 간격
@@ -243,6 +248,7 @@ class ViewPanel(Card):
             "band": int(self.band.value()),
             "bin": int(self.bin.value()),
             "snv": self.chk_snv.isChecked(),
+            "spec_invert": self.chk_spec_inv.isChecked(),
             "filter": (self.flt.currentIndex(), int(self.flt_win.value()), int(self.flt_poly.value())),
         }
 

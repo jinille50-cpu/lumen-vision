@@ -70,6 +70,21 @@ def smooth_spectrum(y: np.ndarray, kind: int, window: int, poly: int = 2) -> np.
     return uniform_filter1d(y, w, mode="nearest")
 
 
+def invert_spectrum(y: np.ndarray) -> np.ndarray:
+    """강도 반전 (B-108): 스펙트럼마다 y' = max + min − y. 봉우리 ↔ 골이 뒤집히고 값 범위는 그대로.
+
+    y가 (B,)면 스펙트럼 하나, (N, B)면 행마다 따로 그 행의 max/min을 쓴다 (axis=-1: 마지막 축 = 밴드).
+    NaN은 무시하고 max/min을 구한다.
+    """
+    y = np.asarray(y, dtype=np.float64)
+    if y.size == 0:
+        return y
+    # keepdims=True: (N, 1) 모양으로 남겨 (N, B)와 바로 계산되게 함 (MATLAB의 max(y,[],2)와 같은 모양)
+    hi = np.nanmax(y, axis=-1, keepdims=True)
+    lo = np.nanmin(y, axis=-1, keepdims=True)
+    return hi + lo - y
+
+
 def derivative_cube(data: np.ndarray, order: int = 1, window: int = 11, poly: int = 3,
                     device: str = "auto", progress=None) -> tuple[np.ndarray, str]:
     """(H, W, B) 큐브의 모든 픽셀 스펙트럼에 SG 미분을 적용해 (H, W, B) float32 로 돌려준다.
